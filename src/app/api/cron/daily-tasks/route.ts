@@ -5,7 +5,7 @@ import { runAutoSettle, runAffiliateHealth, runShopCollect, runDailyFortune } fr
 // 크론에 몰아서 순서대로 실행한다. 하나가 실패해도 나머지는 계속 진행된다.
 export const maxDuration = 300
 
-type TaskStatus = { status: 'ok' | 'error'; result?: unknown; error?: string }
+type TaskStatus = { status: 'ok' | 'error' | 'skipped'; result?: unknown; error?: string }
 
 async function runTask(name: string, task: () => Promise<unknown>): Promise<TaskStatus> {
   try {
@@ -23,7 +23,7 @@ async function runTask(name: string, task: () => Promise<unknown>): Promise<Task
 
 // GET /api/cron/daily-tasks
 // Vercel Cron이 하루 1번(KST 00:10) 호출.
-// auto-settle → affiliate-health → shop-collect → daily-fortune 순으로 실행.
+// auto-settle → affiliate-health → shop-collect(한국 시간 월요일만) → daily-fortune 순으로 실행.
 export async function GET(req: NextRequest) {
   const authHeader = req.headers.get('authorization')
   if (authHeader !== `Bearer ${process.env.CRON_SECRET}`) {
@@ -32,7 +32,10 @@ export async function GET(req: NextRequest) {
 
   const autoSettle = await runTask('autoSettle', runAutoSettle)
   const affiliateHealth = await runTask('affiliateHealth', runAffiliateHealth)
-  const shopCollect = await runTask('shopCollect', runShopCollect)
+  const isMondayKst = new Date(Date.now() + 9 * 60 * 60 * 1000).getUTCDay() === 1
+  const shopCollect: TaskStatus = isMondayKst
+    ? await runTask('shopCollect', runShopCollect)
+    : { status: 'skipped' }
   const dailyFortune = await runTask('dailyFortune', runDailyFortune)
 
   const summary = { autoSettle, affiliateHealth, shopCollect, dailyFortune }
