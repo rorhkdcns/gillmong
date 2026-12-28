@@ -1,45 +1,13 @@
 import { cache } from 'react'
 import type { Metadata } from 'next'
-import Link from 'next/link'
+import Link from '@/components/IntentLink'
 import { notFound } from 'next/navigation'
-import { createAdminClient } from '@/lib/supabase/admin'
-import { fetchAllRows } from '@/lib/fetchAll'
-import { dedupeProducts } from '@/lib/dedupeProducts'
+import { getShopCategory, getShopSubcategory, loadShopProducts } from '@/lib/shopProducts'
+import { SHOP_PAGE_SIZE } from '@/lib/shopProductQuery'
 import ShopProductGrid from '@/components/ShopProductGrid'
 
-interface ShopCategory {
-  id: string
-  name: string
-  slug: string
-}
-interface ShopSubcategory {
-  id: string
-  name: string
-  slug: string
-}
-
-const getCategory = cache(async (slug: string): Promise<ShopCategory | null> => {
-  const admin = createAdminClient()
-  const { data } = await admin
-    .from('shop_categories')
-    .select('id, name, slug')
-    .eq('slug', slug)
-    .eq('is_active', true)
-    .single()
-  return data
-})
-
-const getSubcategory = cache(async (categoryId: string, slug: string): Promise<ShopSubcategory | null> => {
-  const admin = createAdminClient()
-  const { data } = await admin
-    .from('shop_subcategories')
-    .select('id, name, slug')
-    .eq('category_id', categoryId)
-    .eq('slug', slug)
-    .eq('is_active', true)
-    .single()
-  return data
-})
+const getCategory = cache(getShopCategory)
+const getSubcategory = cache(getShopSubcategory)
 
 export async function generateMetadata({
   params,
@@ -57,7 +25,13 @@ export async function generateMetadata({
   return { title, description, openGraph: { title, description } }
 }
 
-export const revalidate = 300
+export const revalidate = 86400
+
+// 빈 배열 = 빌드 때는 만들지 않고, 첫 방문 때 1번 만들어 캐시한다. 이 함수가 없으면
+// revalidate를 적어놔도 캐시되지 않고 요청마다 서버에서 새로 만들어진다.
+export function generateStaticParams() {
+  return []
+}
 
 export default async function ShopSubcategoryPage({
   params,
@@ -70,17 +44,7 @@ export default async function ShopSubcategoryPage({
   const subcat = await getSubcategory(cat.id, sub)
   if (!subcat) notFound()
 
-  const admin = createAdminClient()
-  const { data: products } = await fetchAllRows((from, to) =>
-    admin
-      .from('affiliate_products')
-      .select('id, title, price_text, image_url, link_url, is_rocket, is_free_shipping')
-      .eq('shop_subcategory_id', subcat.id)
-      .eq('is_active', true)
-      .order('sort_order', { ascending: true })
-      .order('id', { ascending: true })
-      .range(from, to)
-  )
+  const { products, version } = await loadShopProducts({ subcategoryId: subcat.id })
 
   return (
     <>
@@ -97,7 +61,13 @@ export default async function ShopSubcategoryPage({
       </div>
 
       {/* 상품 그리드 */}
-      <ShopProductGrid products={dedupeProducts(products ?? [])} />
+      <ShopProductGrid
+        firstPage={products.slice(0, SHOP_PAGE_SIZE)}
+        total={products.length}
+        version={version}
+        category={cat.slug}
+        sub={subcat.slug}
+      />
     </>
   )
 }

@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
+import { refreshDreamPagesAction } from '@/app/actions'
 import { GRADE_INFO, TYPE_STYLE, parseInterpretation, type Grade } from '@/lib/dreamDisplay'
 
 interface CategoryOption {
@@ -188,6 +189,7 @@ export default function ResultModal({ dream, originalText, analysis, onClose }: 
       return
     }
 
+    await refreshDreamPagesAction().catch(() => {})
     window.dispatchEvent(new Event('dream-analyzed'))
     setSaving(false)
     onClose()

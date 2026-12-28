@@ -1,7 +1,6 @@
 import { cache } from 'react'
-import { after } from 'next/server'
 import type { Metadata } from 'next'
-import Link from 'next/link'
+import Link from '@/components/IntentLink'
 import { notFound } from 'next/navigation'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { getActiveCategories, type Category } from '@/lib/categories'
@@ -11,6 +10,8 @@ import { getCategoryColor } from '@/lib/categoryColor'
 import { GRADE_INFO, type Grade } from '@/lib/dreamDisplay'
 import SiteFooter from '@/components/SiteFooter'
 import AffiliateProducts from '@/components/AffiliateProducts'
+import DictionaryViewBeacon from '@/components/DictionaryViewBeacon'
+import { pickAffiliateProducts } from '@/lib/affiliateProducts'
 import DictionaryBodyBlocks, { BLOCK_SHAPE } from '@/components/DictionaryBodyBlocks'
 import DictionaryFilterList, { type DictionaryFilterEntry } from '../_components/DictionaryFilterList'
 
@@ -36,24 +37,28 @@ interface ListEntry {
   summary: string
 }
 
+// 조회 실패를 '글 없음'으로 처리하면 멀쩡한 글의 404가 캐시되므로, 실패는 예외로 올린다.
+// (예외가 나면 Next.js가 직전에 정상 생성된 페이지를 계속 보여준다)
 const getEntry = cache(async (slug: string): Promise<DictEntry | null> => {
   const admin = createAdminClient()
-  const { data } = await admin
+  const { data, error } = await admin
     .from('dictionary_entries')
     .select('slug, keyword, summary, body, category_slug, subcategory_slug, tags, is_published')
     .eq('slug', slug)
-    .single()
+    .maybeSingle()
+  if (error) throw new Error(`사전 글 조회 실패: ${error.message}`)
   return data
 })
 
 const getCategoryEntries = cache(async (categorySlug: string): Promise<DictionaryFilterEntry[]> => {
   const admin = createAdminClient()
-  const { data } = await admin
+  const { data, error } = await admin
     .from('dictionary_entries')
     .select('slug, keyword, summary, tags')
     .eq('is_published', true)
     .eq('category_slug', categorySlug)
     .order('keyword', { ascending: true })
+  if (error) throw new Error(`사전 목록 조회 실패: ${error.message}`)
   return data ?? []
 })
 
@@ -135,7 +140,13 @@ export async function generateMetadata({
   }
 }
 
-export const revalidate = 300
+export const revalidate = 86400
+
+// 빈 배열 = 빌드 때는 만들지 않고, 첫 방문 때 1번 만들어 캐시한다. 이 함수가 없으면
+// revalidate를 적어놔도 캐시되지 않고 요청마다 서버에서 새로 만들어진다.
+export function generateStaticParams() {
+  return []
+}
 
 export default async function DictionaryCategoryOrEntryPage({
   params,
@@ -256,18 +267,13 @@ async function EntryView({
   categories: Category[]
 }) {
   const admin = createAdminClient()
-  const slug = entry.slug
-
-  // 조회수 증가 — RPC로 원자적 증가, await 하지 않아 렌더링을 막지 않는다.
-  // after()로 응답 전송 후에 실행해 서버리스 함수가 일찍 종료돼도 유실되지 않게 한다.
-  after(() => admin.rpc('increment_dictionary_view', { entry_slug: slug }))
 
   const category = entry.category_slug ? categories.find((c) => c.slug === entry.category_slug) : null
   const categoryName = category?.name ?? '기타'
   const colors = getCategoryColor(entry.category_slug)
 
-  // 서로 의존하지 않는 조회 3개는 병렬로 실행 (관련 해몽만 subcategory 결과가 필요해 뒤에 따로 이어감)
-  const [subcategory, visibleSubs, relatedDreamsResult] = await Promise.all([
+  // 서로 의존하지 않는 조회 4개는 병렬로 실행 (관련 해몽만 subcategory 결과가 필요해 뒤에 따로 이어감)
+  const [subcategory, visibleSubs, relatedDreamsResult, affiliateProducts] = await Promise.all([
     entry.subcategory_slug
       ? admin
           .from('dictionary_subcategories')
@@ -286,6 +292,7 @@ async function EntryView({
           .order('created_at', { ascending: false })
           .limit(3)
       : Promise.resolve({ data: [] as { id: number; title: string; grade: string; is_sold: boolean }[] }),
+    pickAffiliateProducts(entry.tags ?? []),
   ])
   const relatedDreams = relatedDreamsResult.data
   const subcategoryIsLinkable = !!subcategory && visibleSubs.some((s) => s.slug === subcategory!.slug)
@@ -295,6 +302,7 @@ async function EntryView({
 
   return (
     <div className="flex min-h-screen flex-col">
+      <DictionaryViewBeacon slug={entry.slug} productIds={affiliateProducts.map((p) => p.id)} />
 
       <main className="flex-1 px-4 py-6 md:px-6 md:py-10" style={{ backgroundColor: '#EADFD8' }}>
         <div className="mx-auto flex max-w-[680px] flex-col gap-[14px]">
@@ -364,7 +372,7 @@ async function EntryView({
           </div>
 
           {/* 제휴상품 */}
-          <AffiliateProducts tags={entry.tags ?? []} />
+          <AffiliateProducts products={affiliateProducts} />
 
           {/* 관련 거래중인 꿈 */}
           {relatedDreams && relatedDreams.length > 0 && (

@@ -1,5 +1,5 @@
 import type { Metadata } from 'next'
-import Link from 'next/link'
+import Link from '@/components/IntentLink'
 import { notFound } from 'next/navigation'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { getActiveCategories } from '@/lib/categories'
@@ -11,12 +11,13 @@ const BLOCK_SHAPE = 'rounded-[4px] shadow-[0_1px_3px_rgba(35,28,23,0.06)] p-[20p
 
 async function getSubcategoryEntries(subSlug: string): Promise<DictionaryFilterEntry[]> {
   const admin = createAdminClient()
-  const { data } = await admin
+  const { data, error } = await admin
     .from('dictionary_entries')
     .select('slug, keyword, summary, tags')
     .eq('is_published', true)
     .eq('subcategory_slug', subSlug)
     .order('keyword', { ascending: true })
+  if (error) throw new Error(`사전 소분류 조회 실패: ${error.message}`)
   return data ?? []
 }
 
@@ -37,7 +38,13 @@ export async function generateMetadata({
   return { title, description, openGraph: { title, description } }
 }
 
-export const revalidate = 300
+export const revalidate = 86400
+
+// 빈 배열 = 빌드 때는 만들지 않고, 첫 방문 때 1번 만들어 캐시한다. 이 함수가 없으면
+// revalidate를 적어놔도 캐시되지 않고 요청마다 서버에서 새로 만들어진다.
+export function generateStaticParams() {
+  return []
+}
 
 export default async function DictionarySubcategoryPage({
   params,

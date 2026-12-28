@@ -1,7 +1,7 @@
 'use client'
 
 import { useMemo, useState } from 'react'
-import Link from 'next/link'
+import Link from '@/components/IntentLink'
 import { CHOSEONG_GROUPS, ETC_GROUP, getChoseongGroup } from '@/lib/hangul'
 
 export interface DictionaryFilterEntry {

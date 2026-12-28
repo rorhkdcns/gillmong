@@ -18,8 +18,8 @@ export function useRemainingCount() {
     }
   }, [])
 
+  // 첫 조회는 로그인이 확인된 뒤 SiteHeader가 호출한다. (비로그인 방문자는 셀 횟수가 없으므로 요청하지 않음)
   useEffect(() => {
-    fetchRemaining()
     window.addEventListener('dream-analyzed', fetchRemaining)
     return () => window.removeEventListener('dream-analyzed', fetchRemaining)
   }, [fetchRemaining])

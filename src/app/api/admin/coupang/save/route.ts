@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAdmin } from '@/lib/supabase/adminAuth'
+import { revalidateShopPages } from '@/lib/revalidate'
 
 interface SaveItem {
   productId: number
@@ -86,5 +87,6 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: error.message }, { status: 500 })
   }
 
+  revalidateShopPages()
   return NextResponse.json({ success: true, saved: rows.length, skipped })
 }

@@ -2,6 +2,7 @@
 
 import { createAdminClient } from '@/lib/supabase/admin'
 import { createClient } from '@/lib/supabase/server'
+import { revalidateDreamPages } from '@/lib/revalidate'
 
 export async function purchaseDream(
   dreamId: number,
@@ -143,6 +144,7 @@ export async function purchaseDream(
     debug.sellerWarning = '판매자 프로필 없음'
   }
 
+  revalidateDreamPages()
   console.log('[purchase] ✅ 완료 — debug:', JSON.stringify(debug, null, 2))
   return { success: true, debug }
 }
@@ -171,6 +173,7 @@ export async function deleteDream(
     .eq('id', dreamId)
 
   if (deleteErr) return { error: deleteErr.message }
+  revalidateDreamPages()
   return { success: true }
 }
 
@@ -199,5 +202,6 @@ export async function updateDream(
     .eq('id', dreamId)
 
   if (updateErr) return { error: updateErr.message }
+  revalidateDreamPages()
   return { success: true }
 }

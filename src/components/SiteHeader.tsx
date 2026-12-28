@@ -3,7 +3,7 @@
 import { useState, useRef, useEffect } from 'react'
 import { useRouter, usePathname } from 'next/navigation'
 import Image from 'next/image'
-import Link from 'next/link'
+import Link from '@/components/IntentLink'
 import FloatingDreamButton from './FloatingDreamButton'
 import { createClient } from '@/lib/supabase/client'
 import type { Session } from '@supabase/supabase-js'
@@ -121,6 +121,8 @@ export default function SiteHeader({ categories }: Props) {
       setLoggedIn(!!session)
       if (!session?.user) { setNickname(''); currentUserId = null; return }
 
+      // getSession·onAuthStateChange·토큰 갱신이 같은 사용자로 여러 번 불러도 조회는 한 번만 한다.
+      if (currentUserId === session.user.id) return
       currentUserId = session.user.id
       const emailFallback = session.user.email?.split('@')[0] ?? '사용자'
       setNickname(emailFallback)

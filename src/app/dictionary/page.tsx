@@ -12,15 +12,17 @@ export const metadata: Metadata = {
   },
 }
 
-export const revalidate = 300
+export const revalidate = 86400
 
 export default async function DictionaryPage() {
   const admin = createAdminClient()
-  const { data: entries } = await admin
+  const { data: entries, error } = await admin
     .from('dictionary_entries')
     .select('slug, keyword, summary, tags')
     .eq('is_published', true)
     .order('keyword', { ascending: true })
+
+  if (error) throw new Error(`사전 목록 조회 실패: ${error.message}`)
 
   return (
     <div className="flex min-h-screen flex-col">

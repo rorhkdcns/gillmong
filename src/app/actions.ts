@@ -4,6 +4,7 @@ import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { redirect } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
+import { revalidateDreamPages } from '@/lib/revalidate'
 
 export async function logoutAction() {
   const supabase = await createClient()
@@ -146,8 +147,16 @@ export async function deleteMyAccountAction(): Promise<{ error?: string }> {
   const { error: ea } = await admin.auth.admin.deleteUser(uid)
   if (ea) return { error: `계정 삭제 실패: ${ea.message}` }
 
+  revalidateDreamPages()
   await supabase.auth.signOut()
   redirect('/')
+}
+
+/** 브라우저에서 직접 꿈을 등록하거나 닉네임을 바꾼 뒤, 공개 목록에 바로 보이도록 캐시를 갱신한다. */
+export async function refreshDreamPagesAction(): Promise<void> {
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (user) revalidateDreamPages()
 }
 
 // ── 에스크로 주문 내역 (마이페이지) ────────────────────────────────

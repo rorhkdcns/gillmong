@@ -1,9 +1,15 @@
-import Link from 'next/link'
+import Link from '@/components/IntentLink'
 import { notFound } from 'next/navigation'
 import { createAdminClient } from '@/lib/supabase/admin'
 import SiteFooter from '@/components/SiteFooter'
 
-export const revalidate = 600
+export const revalidate = 86400
+
+// 빈 배열 = 빌드 때는 만들지 않고, 첫 방문 때 1번 만들어 캐시한다. 이 함수가 없으면
+// revalidate를 적어놔도 캐시되지 않고 요청마다 서버에서 새로 만들어진다.
+export function generateStaticParams() {
+  return []
+}
 
 function formatDate(iso: string) {
   const d = new Date(iso)
@@ -16,13 +22,15 @@ export default async function NoticeDetailPage({
   params: Promise<{ id: string }>
 }) {
   const { id } = await params
+  if (!/^\d{1,15}$/.test(id)) notFound()
   const admin = createAdminClient()
-  const { data: notice } = await admin
+  const { data: notice, error } = await admin
     .from('notices')
     .select('id, title, content, is_pinned, created_at')
     .eq('id', id)
-    .single()
+    .maybeSingle()
 
+  if (error) throw new Error(`공지 조회 실패: ${error.message}`)
   if (!notice) notFound()
 
   return (

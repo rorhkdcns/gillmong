@@ -13,16 +13,18 @@ export const metadata: Metadata = {
   },
 }
 
-export const revalidate = 300
+export const revalidate = 3600 // 매일 운세가 저장되면 cron이 revalidateFortunePage()로 즉시 갱신
 
 export default async function FortunePage() {
   const admin = createAdminClient()
   const today = getKSTDateString()
 
-  const { data } = await admin
+  const { data, error } = await admin
     .from('daily_fortunes')
     .select('type, key, content')
     .eq('fortune_date', today)
+
+  if (error) throw new Error(`운세 조회 실패: ${error.message}`)
 
   const zodiacFortunes: Record<string, string> = {}
   const starFortunes: Record<string, string> = {}

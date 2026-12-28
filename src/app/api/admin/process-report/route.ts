@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAdmin } from '@/lib/supabase/adminAuth'
+import { revalidateDreamPages } from '@/lib/revalidate'
 
 export async function POST(req: NextRequest) {
   const auth = await requireAdmin()
@@ -67,6 +68,8 @@ export async function POST(req: NextRequest) {
   if (deleteErr) {
     return NextResponse.json({ error: `꿈 삭제 실패: ${deleteErr.message}` }, { status: 500 })
   }
+
+  revalidateDreamPages()
 
   // 관련 신고 전체를 resolved 처리
   await admin

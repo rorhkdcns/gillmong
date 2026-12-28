@@ -1,6 +1,10 @@
 'use server'
 
 import { revalidatePath, revalidateTag } from 'next/cache'
+import {
+  revalidateCategoryPages, revalidateDictionaryPages, revalidateDreamPages,
+  revalidateNoticePages, revalidateProductPages, revalidateShopPages,
+} from '@/lib/revalidate'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { requireAdminAction } from '@/lib/supabase/adminAuth'
 import { keywordToSlug } from '@/lib/slugify'
@@ -8,26 +12,10 @@ import { romanize } from '@/lib/romanize'
 import { SAFETY_SETTINGS, isBlockedResponse } from '@/lib/contentFilter'
 import { runShopProductGeneration } from '@/lib/shopProductGeneration'
 
-// 카테고리는 여러 페이지(메인/카테고리/사전)가 getActiveCategories() 캐시를 공유해서 쓰므로
-// 태그 무효화 + 그 캐시를 쓰는 ISR 페이지들의 경로 무효화를 함께 해줘야 즉시 반영된다.
-function revalidateCategoryPages() {
-  revalidateTag('categories', 'max')
-  revalidatePath('/')
-  revalidatePath('/category/[slug]', 'page')
-  revalidatePath('/dictionary')
-  revalidatePath('/dictionary/[category]', 'page')
-  revalidatePath('/dictionary/[category]/[sub]', 'page')
-}
-
-function revalidateDictionaryPages() {
-  revalidatePath('/dictionary')
-  revalidatePath('/dictionary/[category]', 'page')
-  revalidatePath('/dictionary/[category]/[sub]', 'page')
-}
-
-function revalidateNoticePages() {
-  revalidatePath('/notice')
-  revalidatePath('/notice/[id]', 'page')
+/** 배너는 관리자 화면이 브라우저에서 직접 저장하므로, 저장 뒤 이 함수로 메인 캐시를 갱신한다. */
+export async function refreshBannerPages(): Promise<void> {
+  const auth = await requireAdminAction()
+  if (auth.ok) revalidatePath('/')
 }
 
 export async function syncSalePoints(): Promise<{
@@ -104,6 +92,7 @@ export async function syncSalePoints(): Promise<{
     synced++
   }
 
+  if (soldFixed > 0) revalidateDreamPages()
   return { success: true, synced, soldFixed }
 }
 
@@ -125,6 +114,7 @@ export async function resetAllData(): Promise<{ success?: boolean; error?: strin
   const { error: e4 } = await admin.from('profiles').update({ points: 0 }).not('id', 'is', null)
   if (e4) return { error: `포인트 초기화 실패: ${e4.message}` }
 
+  revalidateDreamPages()
   return { success: true }
 }
 
@@ -280,6 +270,7 @@ export async function adminDeleteUser(
   const { error: eauth } = await admin.auth.admin.deleteUser(userId)
   if (eauth) { console.error('[adminDeleteUser] auth.deleteUser:', eauth.message); return { error: eauth.message } }
 
+  revalidateDreamPages()
   return { success: true }
 }
 
@@ -435,6 +426,7 @@ export async function adminDeleteDreamById(
   await admin.from('purchases').delete().eq('dream_id', dreamId)
   const { error } = await admin.from('dreams').delete().eq('id', dreamId)
   if (error) return { error: error.message }
+  revalidateDreamPages()
   return { success: true }
 }
 
@@ -729,6 +721,7 @@ export async function adminRefundOrder(
     admin.from('dreams').update({ is_sold: false }).eq('id', order.dream_id),
   ])
 
+  revalidateDreamPages()
   return { success: true }
 }
 
@@ -1326,6 +1319,7 @@ export async function createAdminAffiliateProduct(
     shop_subcategory_id: fields.shopSubcategoryId ?? null,
   })
   if (error) return { error: error.message }
+  revalidateProductPages()
   return { success: true }
 }
 
@@ -1351,6 +1345,7 @@ export async function updateAdminAffiliateProduct(
 
   const { error } = await admin.from('affiliate_products').update(updatePayload).eq('id', id)
   if (error) return { error: error.message }
+  revalidateProductPages()
   return { success: true }
 }
 
@@ -1361,6 +1356,7 @@ export async function deleteAdminAffiliateProduct(id: string): Promise<{ success
   const admin = createAdminClient()
   const { error } = await admin.from('affiliate_products').delete().eq('id', id)
   if (error) return { error: error.message }
+  revalidateProductPages()
   return { success: true }
 }
 
@@ -1375,6 +1371,7 @@ export async function reactivateAdminAffiliateProduct(id: string): Promise<{ suc
     deactivated_at: null,
   }).eq('id', id)
   if (error) return { error: error.message }
+  revalidateProductPages()
   return { success: true }
 }
 
@@ -1414,6 +1411,7 @@ export async function createAdminShopCategory(
     sort_order: fields.sortOrder,
   })
   if (error) return { error: error.message }
+  revalidateShopPages()
   return { success: true }
 }
 
@@ -1430,6 +1428,7 @@ export async function updateAdminShopCategory(
     sort_order: fields.sortOrder,
   }).eq('id', id)
   if (error) return { error: error.message }
+  revalidateShopPages()
   return { success: true }
 }
 
@@ -1440,6 +1439,7 @@ export async function deleteAdminShopCategory(id: string): Promise<{ success?: b
   const admin = createAdminClient()
   const { error } = await admin.from('shop_categories').delete().eq('id', id)
   if (error) return { error: error.message }
+  revalidateShopPages()
   return { success: true }
 }
 
@@ -1479,6 +1479,7 @@ export async function createAdminShopSubcategory(
     sort_order: fields.sortOrder,
   })
   if (error) return { error: error.message }
+  revalidateShopPages()
   return { success: true }
 }
 
@@ -1496,6 +1497,7 @@ export async function updateAdminShopSubcategory(
     sort_order: fields.sortOrder,
   }).eq('id', id)
   if (error) return { error: error.message }
+  revalidateShopPages()
   return { success: true }
 }
 
@@ -1506,6 +1508,7 @@ export async function deleteAdminShopSubcategory(id: string): Promise<{ success?
   const admin = createAdminClient()
   const { error } = await admin.from('shop_subcategories').delete().eq('id', id)
   if (error) return { error: error.message }
+  revalidateShopPages()
   return { success: true }
 }
 
@@ -1544,7 +1547,9 @@ export async function generateShopProducts(
   const auth = await requireAdminAction()
   if (!auth.ok) return { error: auth.error }
 
-  return runShopProductGeneration(categoryId, subcategoryId, `admin:generate:${auth.userId}`)
+  const result = await runShopProductGeneration(categoryId, subcategoryId, `admin:generate:${auth.userId}`)
+  if (result.newCount) revalidateShopPages()
+  return result
 }
 
 // ── 상품 일괄 작업(체크박스 선택 후 카테고리/발행상태/태그/삭제) ──────────────────
@@ -1561,6 +1566,7 @@ export async function bulkUpdateAdminProductCategory(
     .update({ shop_category_id: shopCategoryId, shop_subcategory_id: shopSubcategoryId })
     .in('id', ids)
   if (error) return { error: error.message }
+  revalidateShopPages()
   return { success: true }
 }
 
@@ -1574,6 +1580,7 @@ export async function bulkUpdateAdminProductActive(
   const admin = createAdminClient()
   const { error } = await admin.from('affiliate_products').update({ is_active: isActive }).in('id', ids)
   if (error) return { error: error.message }
+  revalidateProductPages()
   return { success: true }
 }
 
@@ -1592,6 +1599,7 @@ export async function bulkReactivateAdminProducts(ids: string[]): Promise<{ succ
     deactivated_at: null,
   }).in('id', ids)
   if (error) return { error: error.message }
+  revalidateProductPages()
   return { success: true }
 }
 
@@ -1617,6 +1625,7 @@ export async function bulkAddAdminProductTags(
   )
   const failed = results.find((r) => r.error)
   if (failed?.error) return { error: failed.error.message }
+  revalidateProductPages()
   return { success: true }
 }
 
@@ -1628,6 +1637,7 @@ export async function bulkDeleteAdminProducts(ids: string[]): Promise<{ success?
   const admin = createAdminClient()
   const { error } = await admin.from('affiliate_products').delete().in('id', ids)
   if (error) return { error: error.message }
+  revalidateProductPages()
   return { success: true }
 }
 
@@ -1642,7 +1652,7 @@ export async function saveSiteInfo(values: Record<string, string>): Promise<{ su
     .from('site_settings')
     .upsert({ key: 'site_info', value: clean, updated_at: new Date().toISOString() })
   if (error) return { error: '저장에 실패했어요. 아직 DB 준비(SQL 실행)가 안 됐을 수 있어요: ' + error.message }
-  revalidateTag('site-settings', 'max')
+  revalidateTag('site-settings', { expire: 0 })
   revalidatePath('/', 'layout')
   return { success: true }
 }
@@ -1731,8 +1741,6 @@ export async function removeDuplicateAffiliateProducts(): Promise<{ success?: bo
     const { error } = await admin.from('affiliate_products').delete().in('id', dupIds.slice(i, i + 200))
     if (error) return { error: error.message, removed: i }
   }
-  revalidatePath('/shop')
-  revalidatePath('/shop/[category]', 'page')
-  revalidatePath('/shop/[category]/[sub]', 'page')
+  revalidateProductPages()
   return { success: true, removed: dupIds.length }
 }

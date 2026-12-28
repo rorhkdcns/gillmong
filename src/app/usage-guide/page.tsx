@@ -1,4 +1,4 @@
-import Link from 'next/link'
+import Link from '@/components/IntentLink'
 import SiteFooter from '@/components/SiteFooter'
 
 export const metadata = {

@@ -1,4 +1,4 @@
-import Link from 'next/link'
+import Link from '@/components/IntentLink'
 import { GRADE_INFO, type Grade } from '@/lib/dreamDisplay'
 
 interface Item { id: number; title: string; grade: string }

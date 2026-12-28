@@ -5,5 +5,18 @@ Allow: /
 Disallow: /admin
 Disallow: /api
 Disallow: /auth
+Disallow: /mypage
+Disallow: /saved
+Disallow: /charge
+Disallow: /purchase
 
-Sitemap: https://gillmong.com/sitemap.xml
+# 검색 노출과 무관한 SEO 분석용 수집 봇
+User-agent: AhrefsBot
+User-agent: SemrushBot
+User-agent: MJ12bot
+User-agent: DotBot
+User-agent: BLEXBot
+User-agent: DataForSeoBot
+Disallow: /
+
+Sitemap: https://www.gillmong.com/sitemap.xml

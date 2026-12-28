@@ -3,6 +3,7 @@
 import { revalidatePath } from 'next/cache'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
+import { revalidateDreamPages } from '@/lib/revalidate'
 
 type Result = { success?: boolean; error?: string }
 
@@ -43,7 +44,7 @@ export async function sellSavedDream(savedId: number, categorySlug: string, pric
 
   if (!keepCopy) await admin.from('saved_dreams').delete().eq('id', savedId).eq('user_id', user.id)
   revalidatePath('/mypage')
-  revalidatePath('/')
+  revalidateDreamPages()
   return { success: true }
 }
 
@@ -86,6 +87,6 @@ export async function saveMyDream(dreamId: number): Promise<Result & { moved?: b
     }
   }
   revalidatePath('/mypage')
-  revalidatePath('/')
+  revalidateDreamPages()
   return { success: true, moved }
 }

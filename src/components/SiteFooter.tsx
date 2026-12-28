@@ -1,6 +1,6 @@
 'use client'
 
-import Link from 'next/link'
+import Link from '@/components/IntentLink'
 import { useSiteInfo } from '@/components/SiteInfoProvider'
 
 const SERVICE_LINKS = [

@@ -21,6 +21,8 @@ export const metadata: Metadata = {
     template: '%s | 길몽상점',
   },
   description: OG_DESC,
+  // 각 페이지가 자기 주소(쿼리스트링 제외)를 대표 URL로 갖는다.
+  alternates: { canonical: './' },
   openGraph: {
     title: OG_TITLE,
     description: OG_DESC,
@@ -56,9 +58,9 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  // 카테고리는 거의 안 바뀌는 데이터라 여기서 한 번(60초 캐시)만 조회해 헤더에 props로 내려준다.
+  // 카테고리는 거의 안 바뀌는 데이터라 여기서 한 번(캐시)만 조회해 헤더에 props로 내려준다.
   // (예전엔 SiteHeader가 페이지마다 클라이언트에서 직접 Supabase를 호출했음)
-  const [categories, siteInfo] = await Promise.all([getActiveCategories(), getSiteInfo()]);
+  const [categories, siteInfo] = await Promise.all([getActiveCategories().catch(() => []), getSiteInfo()]);
 
   return (
     <html

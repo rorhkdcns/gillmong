@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
+import { revalidateDreamPages } from '@/lib/revalidate'
 import { approveNicepayPayment, verifyNicepaySignature } from '@/lib/nicepay'
 
 const SITE = process.env.NEXT_PUBLIC_SITE_URL || 'https://www.gillmong.com'
@@ -98,6 +99,8 @@ export async function POST(req: NextRequest) {
     await admin.from('dreams').update({ is_sold: true }).eq('id', order.dream_id).eq('is_sold', false)
     await admin.from('purchases').insert({ buyer_id: order.buyer_id, dream_id: order.dream_id, price: amount })
 
+    revalidateDreamPages()
+
     const q = new URLSearchParams({
       dreamId:      String(order.dream_id),
       method:       'vbank',
@@ -125,6 +128,7 @@ export async function POST(req: NextRequest) {
     admin.from('purchases').insert({ buyer_id: order.buyer_id, dream_id: order.dream_id, price: amount }),
   ])
 
+  revalidateDreamPages()
   console.log('[OrderCallback] 완료:', orderId)
   return NextResponse.redirect(`${SITE}/purchase/success?dreamId=${order.dream_id}&amount=${amount}`, { status: 302 })
 }

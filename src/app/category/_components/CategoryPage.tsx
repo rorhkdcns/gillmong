@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import Link from 'next/link'
+import Link from '@/components/IntentLink'
 import SiteFooter from '@/components/SiteFooter'
 import DreamCard from '@/components/DreamCard'
 

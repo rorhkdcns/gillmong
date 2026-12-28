@@ -19,26 +19,30 @@ export interface Subcategory {
  * ★ 이 캐시를 쓰는 라우트(사전 대분류/소분류 페이지, sitemap.xml)의 실제 revalidate는
  *   "그 페이지의 revalidate와 이 값 중 더 짧은 쪽"으로 결정되므로, 여기 값을 짧게 두면
  *   페이지별로 더 길게 잡은 revalidate가 전부 이 값으로 강제된다.
- *   사전 소분류 관리가 지금은 SQL로만 이뤄져 즉시 반영 요구가 없으므로 넉넉하게 잡아둔다.
+ *   글을 발행/수정하면 revalidateDictionaryPages()(lib/revalidate.ts)가 즉시 갱신한다.
+ *   소분류를 SQL로 직접 고친 경우에는 최대 하루 뒤 반영된다.
  */
 export const getVisibleSubcategories = unstable_cache(
   async (): Promise<Subcategory[]> => {
     const admin = createAdminClient()
 
-    const { data: subcats } = await admin
+    const { data: subcats, error: subError } = await admin
       .from('dictionary_subcategories')
       .select('slug, name, parent_slug, description, sort_order, has_public_page, is_active')
       .eq('has_public_page', true)
       .eq('is_active', true)
       .order('sort_order', { ascending: true })
+    if (subError) throw new Error(`dictionary_subcategories 조회 실패: ${subError.message}`)
     if (!subcats || subcats.length === 0) return []
 
     const slugs = subcats.map((s) => s.slug)
-    const { data: entries } = await admin
+    const { data: entries, error: entryError } = await admin
       .from('dictionary_entries')
       .select('subcategory_slug')
       .eq('is_published', true)
       .in('subcategory_slug', slugs)
+
+    if (entryError) throw new Error(`dictionary_entries 조회 실패: ${entryError.message}`)
 
     const counts: Record<string, number> = {}
     for (const e of entries ?? []) {
@@ -49,5 +53,5 @@ export const getVisibleSubcategories = unstable_cache(
     return subcats.filter((s) => (counts[s.slug] ?? 0) >= 3)
   },
   ['visible-dictionary-subcategories'],
-  { revalidate: 3600 },
+  { revalidate: 86400, tags: ['dictionary'] },
 )

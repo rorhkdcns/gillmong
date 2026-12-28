@@ -17,23 +17,27 @@ export const SITE_INFO_LABELS: Record<keyof SiteInfo, string> = {
   privacyOfficer: '개인정보 보호책임자',
 }
 
-/** DB(site_settings.key='site_info')에 저장된 값을 기본값 위에 덮어서 돌려준다. 테이블이 없거나 실패하면 기본값. */
-export const getSiteInfo = unstable_cache(
+const readSiteInfo = unstable_cache(
   async (): Promise<SiteInfo> => {
-    try {
-      const admin = createAdminClient()
-      const { data } = await admin.from('site_settings').select('value').eq('key', 'site_info').maybeSingle()
-      const saved = (data?.value ?? {}) as Partial<SiteInfo>
-      const merged: SiteInfo = { ...SITE_INFO }
-      for (const k of Object.keys(SITE_INFO_LABELS) as (keyof SiteInfo)[]) {
-        const v = saved[k]
-        if (typeof v === 'string') (merged as Record<string, string>)[k] = v.trim()
-      }
-      return merged
-    } catch {
-      return { ...SITE_INFO }
+    const { data, error } = await createAdminClient().from('site_settings').select('value').eq('key', 'site_info').maybeSingle()
+    if (error) throw new Error(`site_settings 조회 실패: ${error.message}`) // 실패한 결과가 캐시되지 않게 한다
+    const saved = (data?.value ?? {}) as Partial<SiteInfo>
+    const merged: SiteInfo = { ...SITE_INFO }
+    for (const k of Object.keys(SITE_INFO_LABELS) as (keyof SiteInfo)[]) {
+      const v = saved[k]
+      if (typeof v === 'string') (merged as Record<string, string>)[k] = v.trim()
     }
+    return merged
   },
   ['site-info'],
-  { tags: ['site-settings'], revalidate: 3600 },
+  { tags: ['site-settings'], revalidate: 86400 },
 )
+
+/** DB(site_settings.key='site_info')에 저장된 값을 기본값 위에 덮어서 돌려준다. 테이블이 없거나 실패하면 기본값. */
+export async function getSiteInfo(): Promise<SiteInfo> {
+  try {
+    return await readSiteInfo()
+  } catch {
+    return { ...SITE_INFO }
+  }
+}

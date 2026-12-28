@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
+import { refreshDreamPagesAction } from '@/app/actions'
 import type { Session } from '@supabase/supabase-js'
 
 export default function MyPageEdit() {
@@ -45,6 +46,7 @@ export default function MyPageEdit() {
     setLoadingNick(false)
     if (error) { setNickError('변경 중 오류가 발생했습니다.'); return }
     setNickDone(true)
+    refreshDreamPagesAction().catch(() => {})
   }
 
   async function handlePassword(e: React.FormEvent) {

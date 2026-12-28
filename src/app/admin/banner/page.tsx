@@ -3,6 +3,7 @@
 import { useBulkSelect, SelectAllBox, RowBox, confirmBulk } from '../_components/Bulk'
 import { useState, useEffect, useRef } from 'react'
 import { createClient } from '@/lib/supabase/client'
+import { refreshBannerPages } from '../actions'
 
 interface Banner {
   id: number
@@ -85,6 +86,7 @@ export default function AdminBannerPage() {
     setLinkUrl('/')
     setOrder(0)
     if (fileRef.current) fileRef.current.value = ''
+    refreshBannerPages().catch(() => {})
     fetchBanners()
   }
 
@@ -98,18 +100,21 @@ export default function AdminBannerPage() {
     await supabase.from('banners').delete().in('id', ids)
     setBulkBusy(false)
     bulk.clear()
+    refreshBannerPages().catch(() => {})
     fetchBanners()
   }
 
   async function handleDelete(id: number) {
     const supabase = createClient()
     await supabase.from('banners').delete().eq('id', id)
+    refreshBannerPages().catch(() => {})
     fetchBanners()
   }
 
   async function toggleActive(id: number, current: boolean) {
     const supabase = createClient()
     await supabase.from('banners').update({ is_active: !current }).eq('id', id)
+    refreshBannerPages().catch(() => {})
     fetchBanners()
   }
 

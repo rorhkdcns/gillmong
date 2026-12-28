@@ -13,9 +13,11 @@ export default async function DreamDetailPage({
   const supabase = await createClient()
 
   // 꿈 데이터 조회 (JOIN 없이 - JOIN 실패 시 dream이 null이 되는 문제 방지)
+  // ★ select('*') 금지: 조회한 값은 그대로 브라우저로 전달되므로 original_text(원문) 같은
+  //   비공개 컬럼이 구매 전 방문자에게 새어 나간다. 화면에 쓰는 컬럼만 적을 것.
   const { data: dream } = await supabase
     .from('dreams')
-    .select('*')
+    .select('id, user_id, title, content, summary, grade, dream_type, interpretation, advice, category, category_id, price, lucky_numbers, is_sold, created_at')
     .eq('id', id)
     .single()
 

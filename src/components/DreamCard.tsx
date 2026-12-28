@@ -1,4 +1,4 @@
-import Link from 'next/link'
+import Link from '@/components/IntentLink'
 import { GRADE_INFO, GRADE_ORDER, type Grade } from '@/lib/dreamDisplay'
 
 export interface DreamCardProps {

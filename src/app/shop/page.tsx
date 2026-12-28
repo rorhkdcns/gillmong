@@ -1,7 +1,6 @@
 import type { Metadata } from 'next'
-import { createAdminClient } from '@/lib/supabase/admin'
-import { fetchAllRows } from '@/lib/fetchAll'
-import { dedupeProducts } from '@/lib/dedupeProducts'
+import { loadShopProducts } from '@/lib/shopProducts'
+import { SHOP_PAGE_SIZE } from '@/lib/shopProductQuery'
 import ShopProductGrid from '@/components/ShopProductGrid'
 
 export const metadata: Metadata = {
@@ -13,19 +12,10 @@ export const metadata: Metadata = {
   },
 }
 
-export const revalidate = 300
+export const revalidate = 86400
 
 export default async function ShopPage() {
-  const admin = createAdminClient()
-  const { data: products } = await fetchAllRows((from, to) =>
-    admin
-      .from('affiliate_products')
-      .select('id, title, price_text, image_url, link_url, is_rocket, is_free_shipping')
-      .eq('is_active', true)
-      .order('sort_order', { ascending: true })
-      .order('id', { ascending: true })
-      .range(from, to)
-  )
+  const { products, version } = await loadShopProducts()
 
   return (
     <>
@@ -37,7 +27,8 @@ export default async function ShopPage() {
         </p>
       </div>
 
-      <ShopProductGrid products={dedupeProducts(products ?? [])} />
+      {/* 첫 화면 20개만 담아 보내고, 나머지는 검색·정렬·페이지 이동 때 필요한 만큼만 받는다 */}
+      <ShopProductGrid firstPage={products.slice(0, SHOP_PAGE_SIZE)} total={products.length} version={version} />
     </>
   )
 }

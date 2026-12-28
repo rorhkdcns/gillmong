@@ -1,10 +1,36 @@
 import { createAdminClient } from '@/lib/supabase/admin'
 import { searchProducts } from '@/lib/coupang'
-import { pickShopCollectionTargets, runShopProductGeneration } from '@/lib/shopProductGeneration'
+import { loadExistingProductKeys, pickShopCollectionTargets, runShopProductGeneration } from '@/lib/shopProductGeneration'
+import { revalidateFortunePage, revalidateProductPages, revalidateShopPages } from '@/lib/revalidate'
 import { ZODIAC_KEYS, STAR_KEYS, getKSTDateString, type FortuneType } from '@/lib/fortune'
 
 function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+/**
+ * 오늘(KST) 이 작업을 처음 실행하는 경우에만 true. Vercel이 같은 cron을 두 번 호출해도
+ * 쿠팡 API를 중복으로 부르지 않게 한다(조건부 update 한 번이라 동시에 들어와도 하나만 통과).
+ * 기록에 실패하면 작업이 멈추지 않도록 true를 돌려준다.
+ */
+export async function claimDailyRun(task: string): Promise<boolean> {
+  const admin = createAdminClient()
+  const key = `cron:${task}`
+  const today = getKSTDateString()
+  const { error: insertError } = await admin
+    .from('site_settings')
+    .upsert({ key, value: { date: '' } }, { onConflict: 'key', ignoreDuplicates: true })
+  const { data, error } = await admin
+    .from('site_settings')
+    .update({ value: { date: today }, updated_at: new Date().toISOString() })
+    .eq('key', key)
+    .neq('value->>date', today)
+    .select('key')
+  if (insertError || error) {
+    console.error('[claimDailyRun] 실행 기록 실패, 작업은 계속:', task, insertError?.message ?? error?.message)
+    return true
+  }
+  return (data?.length ?? 0) > 0
 }
 
 // confirm_deadline이 지난 paid_escrow 주문을 자동 settled 처리
@@ -31,30 +57,42 @@ export async function runAutoSettle() {
 
   for (const order of overdueOrders) {
     try {
-      const { data: sellerProfile } = await admin
+      const { data: sellerProfile, error: sellerError } = await admin
         .from('profiles')
         .select('points')
         .eq('id', order.seller_id)
-        .single()
+        .maybeSingle()
+      if (sellerError) throw new Error(sellerError.message)
 
-      await Promise.all([
-        admin.from('orders').update({
-          status:     'settled',
-          settled_at: now,
-          updated_at: now,
-        }).eq('id', order.id),
-        ...(sellerProfile ? [
-          admin.from('profiles')
-            .update({ points: sellerProfile.points + order.seller_amount })
-            .eq('id', order.seller_id),
-          admin.from('point_logs').insert({
-            user_id:     order.seller_id,
-            amount:      order.seller_amount,
-            type:        'earn',
-            description: `꿈 판매 자동정산 (주문 ${order.id.substring(0, 8)}...)`,
-          }),
-        ] : []),
-      ])
+      // 아직 paid_escrow인 주문만 settled로 바꾼다. 바꾼 쪽만 포인트를 지급하므로,
+      // cron이 겹쳐 실행되거나 그 사이 구매확정이 돼도 이중 지급되지 않는다.
+      const { data: claimed, error: claimError } = await admin
+        .from('orders')
+        .update({ status: 'settled', settled_at: now, updated_at: now })
+        .eq('id', order.id)
+        .eq('status', 'paid_escrow')
+        .select('id')
+      if (claimError) throw new Error(claimError.message)
+      if (!claimed || claimed.length === 0) continue
+
+      if (sellerProfile) {
+        const { error: pointError } = await admin
+          .from('profiles')
+          .update({ points: sellerProfile.points + order.seller_amount })
+          .eq('id', order.seller_id)
+        if (pointError) {
+          // 지급에 실패하면 주문을 되돌려 다음 회차에 다시 정산한다.
+          await admin.from('orders').update({ status: 'paid_escrow', settled_at: null }).eq('id', order.id)
+          throw new Error(pointError.message)
+        }
+        const { error: logError } = await admin.from('point_logs').insert({
+          user_id:     order.seller_id,
+          amount:      order.seller_amount,
+          type:        'earn',
+          description: `꿈 판매 자동정산 (주문 ${order.id.substring(0, 8)}...)`,
+        })
+        if (logError) console.error('[AutoSettle] 포인트 내역 기록 실패(지급은 완료):', order.id, logError.message)
+      }
       settled++
     } catch (e) {
       console.error('[AutoSettle] 주문 처리 오류:', order.id, e)
@@ -92,6 +130,7 @@ export async function runAffiliateHealth() {
   const now = new Date().toISOString()
   let checked = 0
   let deactivated = 0
+  let priceChanged = 0
 
   for (const product of targets) {
     if (checked > 0) await sleep(AFFILIATE_DELAY_MS)
@@ -118,9 +157,16 @@ export async function runAffiliateHealth() {
 
     const updates: { last_checked_at: string; price_text?: string } = { last_checked_at: now }
     const newPriceText = `${match.productPrice.toLocaleString()}원`
-    if (newPriceText !== product.price_text) updates.price_text = newPriceText
+    if (newPriceText !== product.price_text) {
+      updates.price_text = newPriceText
+      priceChanged++
+    }
     await admin.from('affiliate_products').update(updates).eq('id', product.id)
   }
+
+  // 실제로 바뀐 게 있을 때만 공개 화면 캐시를 갱신한다.
+  if (deactivated > 0) revalidateProductPages()
+  else if (priceChanged > 0) revalidateShopPages()
 
   console.log(`[AffiliateHealth] 완료: ${checked}건 확인, ${deactivated}건 비활성화`)
   return { checked, deactivated, total: targets.length }
@@ -136,6 +182,9 @@ export async function runShopCollect() {
     return { processed: 0, newProducts: 0, failed: 0, message: '대상 없음' }
   }
 
+  // 중복 확인용 기존 상품 목록은 대상마다 다시 읽지 않고 한 번만 읽어 함께 쓴다.
+  const existingKeys = await loadExistingProductKeys()
+
   let processed = 0
   let newProducts = 0
   let failed = 0
@@ -144,7 +193,7 @@ export async function runShopCollect() {
     if (processed > 0) await sleep(SHOP_COLLECT_DELAY_MS)
     processed++
 
-    const result = await runShopProductGeneration(target.categoryId, target.subcategoryId, 'cron:shop-collect')
+    const result = await runShopProductGeneration(target.categoryId, target.subcategoryId, 'cron:shop-collect', existingKeys)
     if (result.error) {
       console.error('[ShopCollect] 수집 실패, 다음 대상으로 계속:', target, result.error)
       failed++
@@ -152,6 +201,8 @@ export async function runShopCollect() {
     }
     newProducts += result.newCount ?? 0
   }
+
+  if (newProducts > 0) revalidateShopPages()
 
   console.log(`[ShopCollect] 완료: ${processed}건 처리, ${newProducts}개 신규 상품, ${failed}건 실패`)
   return { processed, newProducts, failed }
@@ -298,6 +349,8 @@ export async function runDailyFortune() {
 
     results[type] = 'created'
   }
+
+  if (Object.values(results).includes('created')) revalidateFortunePage()
 
   console.log(`[DailyFortune] 완료 (${today}):`, results)
   return { date: today, results }

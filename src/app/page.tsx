@@ -10,7 +10,7 @@ import DreamMarket from '@/components/home/DreamMarket'
 import FortuneBanner from '@/components/home/FortuneBanner'
 import { getActiveCategories } from '@/lib/categories'
 
-export const revalidate = 60
+export const revalidate = 3600 // 꿈 등록·판매 시에는 revalidateDreamPages()가 즉시 갱신
 
 export default async function Home() {
   const supabase = createAdminClient()
@@ -33,6 +33,9 @@ export default async function Home() {
         .limit(8)
     ),
   ])
+
+  const failed = categoryResults.find((r) => r.error)?.error
+  if (failed) throw new Error(`꿈 목록 조회 실패: ${failed.message}`)
 
   // 모든 카테고리의 user_id 수집 → 프로필 한 번에 조회
   const allDreams = categoryResults.flatMap((r) => r.data ?? [])

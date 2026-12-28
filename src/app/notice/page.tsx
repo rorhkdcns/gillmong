@@ -1,8 +1,8 @@
-import Link from 'next/link'
+import Link from '@/components/IntentLink'
 import { createAdminClient } from '@/lib/supabase/admin'
 import SiteFooter from '@/components/SiteFooter'
 
-export const revalidate = 600
+export const revalidate = 86400
 
 function formatDate(iso: string) {
   const d = new Date(iso)
@@ -11,11 +11,13 @@ function formatDate(iso: string) {
 
 export default async function NoticePage() {
   const admin = createAdminClient()
-  const { data: notices } = await admin
+  const { data: notices, error } = await admin
     .from('notices')
     .select('id, title, is_pinned, created_at')
     .order('is_pinned', { ascending: false })
     .order('created_at',  { ascending: false })
+
+  if (error) throw new Error(`공지 목록 조회 실패: ${error.message}`)
 
   const list = notices ?? []
 

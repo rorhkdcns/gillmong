@@ -10,12 +10,21 @@ export interface ShopProductGenerationResult {
   error?: string
 }
 
+/** 이미 등록된 모든 상품의 중복 판별 키. 여러 카테고리를 연달아 수집할 때 한 번만 읽어 재사용한다. */
+export async function loadExistingProductKeys(): Promise<Set<string>> {
+  const admin = createAdminClient()
+  const { data } = await fetchAllRows<{ title: string; link_url: string }>((from, to) =>
+    admin.from('affiliate_products').select('title, link_url').order('id', { ascending: true }).range(from, to)
+  )
+  return new Set(data.map(productKey))
+}
+
 // 쿠팡 검색 → 신규 상품 저장까지의 핵심 로직. admin 인증은 호출자 책임(관리자 서버 액션 /
 // cron 라우트 양쪽에서 재사용). 중복 판별은 coupang_product_id 기준.
 // product_id/coupang_product_id/last_checked_at도 함께 채워서 /api/cron/affiliate-health
 // (product_id가 있는 상품만 자동 점검 대상으로 삼음)가 이후 정상적으로 점검할 수 있게 한다.
 export async function runShopProductGeneration(
-  categoryId: string, subcategoryId?: string, source = 'shop-product-generation',
+  categoryId: string, subcategoryId?: string, source = 'shop-product-generation', knownKeys?: Set<string>,
 ): Promise<ShopProductGenerationResult> {
   const admin = createAdminClient()
 
@@ -58,13 +67,7 @@ export async function runShopProductGeneration(
   }
 
   // 상품번호가 달라도 제목이 같은 상품(옵션·판매자만 다른 중복)은 건너뛴다.
-  const existingTitleKeys = new Set<string>()
-  {
-    const { data: titleRows } = await fetchAllRows((from, to) =>
-      admin.from('affiliate_products').select('title, link_url').order('id', { ascending: true }).range(from, to)
-    )
-    for (const r of titleRows) existingTitleKeys.add(productKey(r as { title: string; link_url: string }))
-  }
+  const existingTitleKeys = knownKeys ?? await loadExistingProductKeys()
   const seenInBatch = new Set<string>()
   const newProducts = result.data.filter((p) => {
     if (existingIds.has(String(p.productId))) return false
@@ -104,6 +107,7 @@ export async function runShopProductGeneration(
 
     const { error: insertErr } = await admin.from('affiliate_products').insert(rows)
     if (insertErr) return { error: insertErr.message }
+    for (const key of seenInBatch) existingTitleKeys.add(key)
   }
 
   const nowIso = new Date().toISOString()
